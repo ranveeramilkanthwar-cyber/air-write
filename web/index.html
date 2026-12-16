@@ -1,0 +1,1431 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>AirWrite 3D — Real-Time Spatial Canvas & Physics</title>
+<style>
+  * { box-sizing: border-box; user-select: none; -webkit-user-select: none; }
+  html, body {
+    margin: 0; padding: 0; width: 100%; height: 100%;
+    overflow: hidden; background: #060914;
+    font-family: "Segoe UI", system-ui, -apple-system, sans-serif;
+    color: #eef5ff;
+  }
+  #cam-bg, #phone-cam {
+    position: fixed; inset: 0; width: 100%; height: 100%;
+    object-fit: cover; opacity: 0.45; filter: brightness(0.72) contrast(1.06);
+    pointer-events: none; transition: opacity 0.25s ease;
+  }
+  #phone-cam { transform: scaleX(-1); }
+  #cam-bg.hidden, #phone-cam.hidden { opacity: 0; }
+  .pill-controls {
+    display: flex; align-items: center; gap: 8px; margin-top: 6px; pointer-events: auto;
+  }
+  .mini-ctrl {
+    background: rgba(25, 36, 64, 0.9); color: #e8f3ff; border: 1px solid rgba(110, 185, 255, 0.35);
+    border-radius: 8px; padding: 3px 8px; font-size: 11.5px; font-weight: 600; text-decoration: none; cursor: pointer;
+  }
+  canvas {
+    position: fixed; inset: 0; width: 100%; height: 100%;
+    display: block;
+  }
+  #fog-canvas { pointer-events: none; }
+  #hud-canvas { pointer-events: none; }
+
+  #status-pill {
+    position: fixed; top: 16px; left: 18px;
+    background: rgba(12, 16, 30, 0.78); backdrop-filter: blur(12px);
+    border: 1px solid rgba(90, 220, 255, 0.45); border-radius: 16px;
+    padding: 10px 18px; min-width: 390px; pointer-events: none;
+    box-shadow: 0 10px 30px rgba(0,0,0,0.4);
+  }
+  .pill-top { display: flex; align-items: center; gap: 10px; font-size: 18px; font-weight: 700; }
+  .pill-dot { width: 11px; height: 11px; border-radius: 50%; background: #50e1ff; box-shadow: 0 0 10px #50e1ff; }
+  .pill-sub { margin-top: 4px; font-size: 12px; color: #aac0dc; }
+
+  #guide-card {
+    position: fixed; top: 16px; right: 18px; width: 288px;
+    background: rgba(12, 16, 30, 0.78); backdrop-filter: blur(12px);
+    border: 1px solid rgba(120, 175, 255, 0.3); border-radius: 14px;
+    padding: 10px 12px; font-size: 12.5px; pointer-events: none;
+  }
+  #guide-card.hidden { display: none; }
+  .guide-row { display: flex; gap: 6px; margin: 3px 0; }
+  .guide-k { color: #50e1ff; font-weight: 700; min-width: 72px; }
+  #skel-canvas {
+    position: absolute; top: 10px; right: 10px;
+    width: 82px; height: 82px; border-radius: 8px;
+    background: rgba(20, 28, 48, 0.75);
+  }
+
+  #calib-card {
+    position: fixed; top: 96px; left: 50%; transform: translateX(-50%);
+    width: 470px; background: rgba(12, 18, 36, 0.92); backdrop-filter: blur(14px);
+    border: 2px solid rgba(95, 235, 255, 0.75); border-radius: 18px;
+    padding: 16px 22px; text-align: center; pointer-events: none;
+    display: none; box-shadow: 0 18px 40px rgba(0,0,0,0.55);
+  }
+  #calib-title { font-size: 21px; font-weight: 700; }
+  #calib-sub { font-size: 13.5px; color: #afdfff; margin: 6px 0 12px; }
+  #calib-bar-bg { width: 100%; height: 11px; background: #23304c; border-radius: 6px; overflow: hidden; }
+  #calib-bar-fg { width: 0%; height: 100%; background: linear-gradient(90deg, #4ae8ff, #58f5aa); transition: width 0.08s; }
+
+  #dock {
+    position: fixed; bottom: 44px; left: 50%; transform: translateX(-50%);
+    display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 9px;
+    max-width: min(780px, 92vw);
+    background: rgba(10, 14, 28, 0.84); backdrop-filter: blur(14px);
+    border: 1px solid rgba(130, 190, 255, 0.35); border-radius: 22px;
+    padding: 10px 16px; box-shadow: 0 12px 36px rgba(0,0,0,0.5);
+    z-index: 20;
+  }
+  .dock-sep { width: 1px; height: 30px; background: rgba(160, 200, 255, 0.22); margin: 0 3px; }
+  .swatch {
+    position: relative; width: 38px; height: 38px; border-radius: 50%;
+    cursor: pointer; border: 2px solid rgba(255,255,255,0.2);
+    transition: transform 0.12s ease, border-color 0.12s ease;
+  }
+  .swatch.active { border: 3px solid #fff; transform: scale(1.12); box-shadow: 0 0 14px rgba(255,255,255,0.55); }
+  .swatch.hovered { transform: scale(1.08); border-color: #aee8ff; }
+  .btn-pill {
+    position: relative; height: 32px; padding: 0 11px; border-radius: 10px;
+    background: rgba(32, 42, 68, 0.85); border: 1px solid rgba(165, 225, 255, 0.3);
+    color: #f4f8ff; font-size: 12.5px; font-weight: 600;
+    display: flex; align-items: center; justify-content: center;
+    cursor: pointer; white-space: nowrap; overflow: hidden;
+  }
+  .btn-pill.on { background: rgba(65, 140, 245, 0.78); border-color: rgba(155, 230, 255, 0.85); }
+  .btn-pill.hovered { border-color: #fff; box-shadow: 0 0 10px rgba(100, 225, 255, 0.45); }
+  .dwell-bar {
+    position: absolute; bottom: 0; left: 0; height: 3px; width: 0%;
+    background: #5af5ff; pointer-events: none;
+  }
+</style>
+</head>
+<body>
+  <img id="cam-bg" class="hidden" alt="AR Mirror" />
+  <video id="phone-cam" class="hidden" playsinline autoplay muted></video>
+  <canvas id="scene-canvas"></canvas>
+  <canvas id="fog-canvas"></canvas>
+  <canvas id="hud-canvas"></canvas>
+
+  <div id="status-pill">
+    <div class="pill-top"><div class="pill-dot" id="pill-dot"></div><span id="pill-text">Connecting to Hand Tracker...</span></div>
+    <div class="pill-sub" id="pill-sub">FPS: 60 | Strokes: 0 | Particles: 0 | Mode: RAIN</div>
+    <div class="pill-controls">
+      <a class="mini-ctrl" href="/">Dashboard</a>
+      <select id="cam-select" class="mini-ctrl" title="Select Camera"></select>
+    </div>
+  </div>
+
+  <div id="guide-card">
+    <canvas id="skel-canvas" width="82" height="82"></canvas>
+    <div class="guide-row"><span class="guide-k">1 Finger:</span><span>Cursor &amp; hover colors</span></div>
+    <div class="guide-row"><span class="guide-k">Pinch:</span><span>Write 3D &amp; clear fog</span></div>
+    <div class="guide-row"><span class="guide-k">2 Fingers:</span><span>Circle &rarr; Rain!</span></div>
+    <div class="guide-row"><span class="guide-k">Open Palm:</span><span>Erase &amp; shield rain</span></div>
+    <div class="guide-row"><span class="guide-k">F / T / H:</span><span>Fog / Train / Hide</span></div>
+    <div class="guide-row"><span class="guide-k">Space+Drag:</span><span>Orbit 3D view</span></div>
+  </div>
+
+  <div id="calib-card">
+    <div id="calib-title">Step 1/4</div>
+    <div id="calib-sub">Hold pose...</div>
+    <div id="calib-bar-bg"><div id="calib-bar-fg"></div></div>
+  </div>
+
+  <div id="dock"></div>
+
+<script>
+(() => {
+  const PALETTE = [
+    { name: "Cyan", rgb: [42, 238, 255], rainbow: false },
+    { name: "Pink", rgb: [255, 82, 168], rainbow: false },
+    { name: "Gold", rgb: [255, 208, 64], rainbow: false },
+    { name: "Mint", rgb: [72, 245, 162], rainbow: false },
+    { name: "Violet", rgb: [168, 118, 255], rainbow: false },
+    { name: "Coral", rgb: [255, 118, 68], rainbow: false },
+    { name: "White", rgb: [245, 248, 255], rainbow: false },
+    { name: "Prism", rgb: [255, 140, 220], rainbow: true },
+  ];
+  const SIZES = [["S", 6.0], ["M", 10.5], ["L", 16.5]];
+  const STYLES = [
+    { name: "GLASS", alpha: 0.56, rMul: 1.12, sparks: false },
+    { name: "NEON", alpha: 1.0, rMul: 0.95, sparks: false },
+    { name: "FROST", alpha: 0.38, rMul: 1.28, sparks: false },
+    { name: "PLASMA", alpha: 0.86, rMul: 1.05, sparks: true },
+    { name: "STAR", alpha: 0.68, rMul: 0.92, sparks: true },
+  ];
+  const MODES = ["RAIN", "SNOW", "ORBS", "SPARKS", "PETALS", "FIREWORKS"];
+  const HAND_BONES = [
+    [0,1],[1,2],[2,3],[3,4],[0,5],[5,6],[6,7],[7,8],[5,9],[9,10],[10,11],[11,12],
+    [9,13],[13,14],[14,15],[15,16],[13,17],[17,18],[18,19],[19,20],[0,17]
+  ];
+
+  const sceneCanvas = document.getElementById("scene-canvas");
+  const fogCanvas = document.getElementById("fog-canvas");
+  const hudCanvas = document.getElementById("hud-canvas");
+  const sctx = sceneCanvas.getContext("2d");
+  const fctx = fogCanvas.getContext("2d");
+  const hctx = hudCanvas.getContext("2d");
+  const skelCanvas = document.getElementById("skel-canvas");
+  const skctx = skelCanvas.getContext("2d");
+
+  // Offscreen frosted blur buffer & melt mask
+  const fogBlurOff = document.createElement("canvas");
+  const fbctx = fogBlurOff.getContext("2d");
+  const fogMaskOff = document.createElement("canvas");
+  const fmctx = fogMaskOff.getContext("2d");
+  const FOG_W = 320, FOG_H = 180;
+  fogMaskOff.width = FOG_W; fogMaskOff.height = FOG_H;
+  const fogMaskFloat = new Float32Array(FOG_W * FOG_H).fill(1.0);
+  const fogMeltFloat = new Float32Array(FOG_W * FOG_H).fill(0.0);
+  const fogImgData = fmctx.createImageData(FOG_W, FOG_H);
+
+  let W = window.innerWidth, H = window.innerHeight;
+  function resize() {
+    W = window.innerWidth; H = window.innerHeight;
+    for (const c of [sceneCanvas, fogCanvas, hudCanvas]) {
+      c.width = W; c.height = H;
+    }
+    fogBlurOff.width = Math.max(160, (W / 3) | 0);
+    fogBlurOff.height = Math.max(90, (H / 3) | 0);
+  }
+  window.addEventListener("resize", resize);
+  resize();
+
+  // Camera state
+  let camYaw = 0.0, camPitch = 0.08, camDist = 8.4;
+  const FLOOR_Y = -2.65;
+
+  function project3D(x, y, z) {
+    const cy = Math.cos(camYaw), sy = Math.sin(camYaw);
+    const cp = Math.cos(camPitch), sp = Math.sin(camPitch);
+    // Rotate around Y then X
+    const x1 = x * cy - z * sy;
+    const z1 = x * sy + z * cy;
+    const y2 = y * cp - z1 * sp;
+    const z2 = y * sp + z1 * cp + camDist;
+    const fovScale = H * 1.12;
+    const invZ = fovScale / Math.max(0.35, z2);
+    return [W * 0.5 + x1 * invZ, H * 0.5 - y2 * invZ, z2, invZ];
+  }
+
+  function screenNormToWorld(nx, ny, nz) {
+    const zWorld = nz * 2.4;
+    const fovScale = H * 1.12;
+    const px = (nx - 0.5) * W;
+    const py = (0.5 - ny) * H;
+    const approxDist = camDist;
+    const x2 = px * (approxDist / fovScale);
+    const y2 = py * (approxDist / fovScale);
+    const cp = Math.cos(-camPitch), sp = Math.sin(-camPitch);
+    const cy = Math.cos(-camYaw), sy = Math.sin(-camYaw);
+    const y1 = y2 * cp - zWorld * sp;
+    const z1 = y2 * sp + zWorld * cp;
+    const x0 = x2 * cy - z1 * sy;
+    const z0 = x2 * sy + z1 * cy;
+    return [x0, y1, z0];
+  }
+
+  // App state
+  let strokes = [];
+  let undoStack = [];
+  let activeStroke = null;
+  let activeSymStroke = null;
+  let particles = [];
+  let emitters = [];
+  let ripples = [];
+  let nextStrokeId = 1;
+
+  let selColorIdx = 0;
+  let selSizeIdx = 1;
+  let stencilWidthPx = 10.5;
+  let selStyleIdx = 0;
+  let symEnabled = false;
+  let physModeIdx = 0;
+  let windEnabled = false;
+  let endlessClouds = false;
+  let arMode = true;
+  let fogEnabled = false;
+  let fogAmount = 0.0;
+
+  // Dock DOM
+  const dockEl = document.getElementById("dock");
+  const dockEntries = [];
+  function buildDock() {
+    dockEl.innerHTML = "";
+    dockEntries.length = 0;
+    PALETTE.forEach((sw, i) => {
+      const el = document.createElement("div");
+      el.className = "swatch" + (i === selColorIdx ? " active" : "");
+      el.title = sw.name;
+      el.style.background = sw.rainbow
+        ? "conic-gradient(#ff4d9e, #ffd140, #48f5a2, #2aeeff, #a876ff, #ff4d9e)"
+        : `rgb(${sw.rgb.join(",")})`;
+      el.addEventListener("pointerdown", (e) => { e.stopPropagation(); triggerDock(entry); });
+      const entry = { id: `c_${i}`, kind: "color", idx: i, el };
+      dockEl.appendChild(el);
+      dockEntries.push(entry);
+    });
+    const sep1 = document.createElement("div"); sep1.className = "dock-sep"; dockEl.appendChild(sep1);
+    const wMinus = document.createElement("div");
+    wMinus.className = "btn-pill"; wMinus.textContent = "W-";
+    const wmBar = document.createElement("div"); wmBar.className = "dwell-bar"; wMinus.appendChild(wmBar);
+    const wmEntry = { id: "w_down", kind: "width", el: wMinus, bar: wmBar };
+    wMinus.addEventListener("pointerdown", (e) => { e.stopPropagation(); triggerDock(wmEntry); });
+    dockEl.appendChild(wMinus); dockEntries.push(wmEntry);
+
+    const wWrap = document.createElement("div");
+    wWrap.className = "btn-pill";
+    wWrap.style.padding = "0 8px";
+    wWrap.style.gap = "6px";
+    const wLbl = document.createElement("span");
+    wLbl.id = "web-w-lbl";
+    wLbl.textContent = `W:${Math.round(stencilWidthPx)}`;
+    const wInput = document.createElement("input");
+    wInput.id = "web-w-range";
+    wInput.type = "range"; wInput.min = "1.5"; wInput.max = "48"; wInput.step = "0.5"; wInput.value = String(stencilWidthPx);
+    wInput.style.width = "88px"; wInput.style.accentColor = "#42e3ff"; wInput.style.cursor = "pointer";
+    wInput.addEventListener("pointerdown", (e) => e.stopPropagation());
+    wInput.addEventListener("input", () => {
+      stencilWidthPx = Number(wInput.value);
+      wLbl.textContent = `W:${Math.round(stencilWidthPx)}`;
+    });
+    wWrap.appendChild(wLbl); wWrap.appendChild(wInput);
+    dockEl.appendChild(wWrap);
+
+    const wPlus = document.createElement("div");
+    wPlus.className = "btn-pill"; wPlus.textContent = "W+";
+    const wpBar = document.createElement("div"); wpBar.className = "dwell-bar"; wPlus.appendChild(wpBar);
+    const wpEntry = { id: "w_up", kind: "width", el: wPlus, bar: wpBar };
+    wPlus.addEventListener("pointerdown", (e) => { e.stopPropagation(); triggerDock(wpEntry); });
+    dockEl.appendChild(wPlus); dockEntries.push(wpEntry);
+    const sep2 = document.createElement("div"); sep2.className = "dock-sep"; dockEl.appendChild(sep2);
+    const actions = [
+      ["style", "GLASS"], ["mode", "RAIN"], ["rain_last", "Rain Last"], ["sym", "Sym"],
+      ["fog", "Fog"], ["wind", "Wind"], ["endless", "Clouds"], ["ar", "AR/3D"],
+      ["train", "Train"], ["undo", "Undo"], ["clear", "Clear"]
+    ];
+    actions.forEach(([id, label]) => {
+      const el = document.createElement("div");
+      el.className = "btn-pill";
+      el.textContent = label;
+      const bar = document.createElement("div"); bar.className = "dwell-bar"; el.appendChild(bar);
+      el.addEventListener("pointerdown", (e) => { e.stopPropagation(); triggerDock(entry); });
+      const entry = { id, kind: "action", el, bar };
+      dockEl.appendChild(el);
+      dockEntries.push(entry);
+    });
+    syncDockUI();
+  }
+
+  function syncDockUI() {
+    for (const e of dockEntries) {
+      if (e.kind === "color") e.el.classList.toggle("active", e.idx === selColorIdx);
+      else if (e.kind === "width") { /* keep clean */ }
+      else {
+        if (e.id === "style") { e.el.childNodes[0].textContent = STYLES[selStyleIdx].name; e.el.classList.add("on"); }
+        if (e.id === "mode") { e.el.childNodes[0].textContent = MODES[physModeIdx]; e.el.classList.add("on"); }
+        if (e.id === "sym") e.el.classList.toggle("on", symEnabled);
+        if (e.id === "fog") e.el.classList.toggle("on", fogEnabled);
+        if (e.id === "wind") e.el.classList.toggle("on", windEnabled);
+        if (e.id === "endless") e.el.classList.toggle("on", endlessClouds);
+        if (e.id === "ar") { e.el.childNodes[0].textContent = arMode ? "AR" : "3D"; e.el.classList.toggle("on", arMode); }
+        if (e.id === "train") e.el.classList.toggle("on", calibActive);
+      }
+    }
+    document.getElementById("cam-bg").classList.toggle("hidden", !(arMode && handSnap.cam_ready && !isPhoneMode));
+    const pCam = document.getElementById("phone-cam");
+    if (pCam) pCam.classList.toggle("hidden", !(arMode && isPhoneMode && phoneCamReady));
+  }
+
+  // Audio chimes via Web Audio API
+  let actx = null;
+  let lastPlink = 0;
+  function playTone(freq, dur = 0.08, vol = 0.06) {
+    try {
+      if (!actx) actx = new (window.AudioContext || window.webkitAudioContext)();
+      if (actx.state === "suspended") actx.resume();
+      const osc = actx.createOscillator();
+      const g = actx.createGain();
+      osc.type = "sine";
+      osc.frequency.setValueAtTime(freq, actx.currentTime);
+      osc.frequency.exponentialRampToValueAtTime(freq * 1.18, actx.currentTime + dur);
+      g.gain.setValueAtTime(vol, actx.currentTime);
+      g.gain.exponentialRampToValueAtTime(0.0001, actx.currentTime + dur);
+      osc.connect(g); g.connect(actx.destination);
+      osc.start(); osc.stop(actx.currentTime + dur);
+    } catch {}
+  }
+
+  function cloneStrokes() {
+    return strokes.map(s => ({
+      id: s.id,
+      radius: s.radius,
+      alpha: s.alpha,
+      pts: s.pts.map(p => [...p]),
+      cols: s.cols.map(c => [...c]),
+    }));
+  }
+  function pushUndo() {
+    undoStack.push(cloneStrokes());
+    if (undoStack.length > 20) undoStack.shift();
+  }
+  function doUndo() {
+    if (!undoStack.length) return;
+    strokes = undoStack.pop();
+    activeStroke = null;
+    playTone(660, 0.06);
+  }
+  function doClear() {
+    if (strokes.length) pushUndo();
+    strokes = []; activeStroke = null; particles = []; emitters = []; ripples = [];
+    playTone(440, 0.08);
+  }
+
+  function toggleFog() {
+    fogEnabled = !fogEnabled;
+    if (fogEnabled) {
+      fogMaskFloat.fill(1.0);
+      fogMeltFloat.fill(0.0);
+    }
+    syncDockUI();
+    playTone(587, 0.08);
+  }
+
+  function stampFogClear(nx, ny, radNorm, instantStr, meltStr) {
+    if (!fogEnabled) return;
+    const aspect = W / Math.max(1, H);
+    const cx = nx * FOG_W, cy = ny * FOG_H;
+    const rx = (radNorm / aspect) * FOG_W * 1.4;
+    const ry = radNorm * FOG_H * 1.4;
+    const x0 = Math.max(0, Math.floor(cx - rx * 1.8));
+    const x1 = Math.min(FOG_W - 1, Math.ceil(cx + rx * 1.8));
+    const y0 = Math.max(0, Math.floor(cy - ry * 1.8));
+    const y1 = Math.min(FOG_H - 1, Math.ceil(cy + ry * 1.8));
+    for (let y = y0; y <= y1; y++) {
+      const dy = (y - cy) / Math.max(1, ry);
+      for (let x = x0; x <= x1; x++) {
+        const dx = (x - cx) / Math.max(1, rx);
+        const r2 = dx * dx + dy * dy;
+        if (r2 > 3.2) continue;
+        const f = Math.exp(-r2 * 1.6);
+        const idx = y * FOG_W + x;
+        fogMaskFloat[idx] = Math.max(0, fogMaskFloat[idx] - f * instantStr);
+        fogMeltFloat[idx] = Math.min(1, fogMeltFloat[idx] + f * meltStr);
+      }
+    }
+  }
+
+  function rainifyStrokes(targetList) {
+    if (!targetList.length) return;
+    const mode = MODES[physModeIdx];
+    for (const st of targetList) {
+      for (let k = 0; k < 3; k++) {
+        for (let i = 0; i < st.pts.length; i++) {
+          const p = st.pts[i], c = st.cols[i];
+          particles.push({
+            x: p[0] + (Math.random() - 0.5) * 0.14,
+            y: p[1] + (Math.random() - 0.5) * 0.14,
+            z: p[2] + (Math.random() - 0.5) * 0.14,
+            vx: (Math.random() - 0.5) * (mode === "SPARKS" ? 2.4 : 0.45),
+            vy: mode === "ORBS" ? Math.random() * 0.9 : -0.4 - Math.random() * 1.2,
+            vz: (Math.random() - 0.5) * (mode === "SPARKS" ? 2.4 : 0.45),
+            r: c[0], g: c[1], b: c[2],
+            life: 3.2 + Math.random() * 2.0,
+            maxLife: 5.2,
+            kind: mode,
+            size: 1.0 + Math.random() * 0.8,
+          });
+        }
+      }
+      if (emitters.length > 32) emitters.shift();
+      emitters.push({ pts: st.pts, cols: st.cols, age: 0, dur: 8.5, accum: 0, mode });
+    }
+    if (particles.length > 4200) particles = particles.slice(-4200);
+    playTone(784, 0.22, 0.08);
+  }
+
+  function rainifyLast() {
+    if (!strokes.length) return;
+    pushUndo();
+    const last = strokes.pop();
+    if (activeStroke === last) activeStroke = null;
+    rainifyStrokes([last]);
+  }
+
+  // Calibration wizard
+  let calibActive = false;
+  let calibStep = 0;
+  let calibCount = 0;
+  let calibInFlight = false;
+  const CALIB_POSES = [
+    ["CURSOR", "Step 1/4: Hold 1 FINGER (Index Up)"],
+    ["PINCH", "Step 2/4: Hold PINCH (Thumb + Index)"],
+    ["TWO_FINGER", "Step 3/4: Hold 2 FINGERS (Peace)"],
+    ["PALM", "Step 4/4: Hold OPEN PALM (All Open)"],
+  ];
+  async function toggleTrain() {
+    if (calibActive) {
+      calibActive = false;
+      document.getElementById("calib-card").style.display = "none";
+      syncDockUI();
+      return;
+    }
+    await fetch("/api/train", { method: "POST", body: JSON.stringify({ action: "reset" }) });
+    calibActive = true; calibStep = 0; calibCount = 0;
+    document.getElementById("calib-card").style.display = "block";
+    syncDockUI();
+  }
+
+  function triggerDock(entry) {
+    playTone(880, 0.05);
+    if (entry.kind === "color") selColorIdx = entry.idx;
+    else if (entry.id === "w_down") {
+      stencilWidthPx = Math.max(1.5, stencilWidthPx - 2.5);
+      const r = document.getElementById("web-w-range"), l = document.getElementById("web-w-lbl");
+      if (r) r.value = String(stencilWidthPx); if (l) l.textContent = `W:${Math.round(stencilWidthPx)}`;
+    }
+    else if (entry.id === "w_up") {
+      stencilWidthPx = Math.min(48, stencilWidthPx + 2.5);
+      const r = document.getElementById("web-w-range"), l = document.getElementById("web-w-lbl");
+      if (r) r.value = String(stencilWidthPx); if (l) l.textContent = `W:${Math.round(stencilWidthPx)}`;
+    }
+    else if (entry.id === "style") selStyleIdx = (selStyleIdx + 1) % STYLES.length;
+    else if (entry.id === "mode") physModeIdx = (physModeIdx + 1) % MODES.length;
+    else if (entry.id === "rain_last") rainifyLast();
+    else if (entry.id === "sym") symEnabled = !symEnabled;
+    else if (entry.id === "fog") toggleFog();
+    else if (entry.id === "wind") windEnabled = !windEnabled;
+    else if (entry.id === "endless") endlessClouds = !endlessClouds;
+    else if (entry.id === "ar") arMode = !arMode;
+    else if (entry.id === "train") toggleTrain();
+    else if (entry.id === "undo") doUndo();
+    else if (entry.id === "clear") doClear();
+    syncDockUI();
+  }
+
+  buildDock();
+
+  // Dual Mode: Phone Direct Front-Camera (MediaPipe JS + gesture_model.json) OR PC Backend SSE
+  const isPhoneMode = /Mobi|Android|iPhone|iPad/i.test(navigator.userAgent) || new URLSearchParams(location.search).get("phone") === "1";
+  let phoneCamReady = false;
+  let handSnap = { detected: false, gesture: "NONE", nx: 0.5, ny: 0.5, nz: 0, conf: 0, lm: null, cam_ready: false };
+  let camAttached = false;
+
+  const camSelectEl = document.getElementById("cam-select");
+  if (isPhoneMode) {
+    camSelectEl.innerHTML = `<option value="user">Phone Front Cam</option>`;
+    startPhoneFrontCam();
+  } else {
+    async function loadPCCameras() {
+      try {
+        const res = await (await fetch("/api/cameras")).json();
+        camSelectEl.innerHTML = "";
+        (res.cameras || []).forEach(c => {
+          const opt = document.createElement("option");
+          opt.value = c.index;
+          opt.textContent = c.label;
+          if (c.index === res.active_index) opt.selected = true;
+          camSelectEl.appendChild(opt);
+        });
+        if (!camSelectEl.options.length) {
+          camSelectEl.innerHTML = `<option value="0">Mouse Mode</option>`;
+        }
+      } catch {}
+    }
+    camSelectEl.addEventListener("change", async () => {
+      await fetch("/api/camera/select", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ index: Number(camSelectEl.value) }),
+      });
+    });
+    loadPCCameras();
+
+    const evtSrc = new EventSource("/api/events");
+    evtSrc.onmessage = (ev) => {
+      try {
+        handSnap = JSON.parse(ev.data);
+        if (handSnap.cam_ready && !camAttached) {
+          camAttached = true;
+          const camEl = document.getElementById("cam-bg");
+          camEl.src = "/video_feed";
+          camEl.classList.toggle("hidden", !arMode);
+        }
+      } catch {}
+    };
+  }
+
+  async function startPhoneFrontCam() {
+    const videoEl = document.getElementById("phone-cam");
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({
+        video: { facingMode: { ideal: "user" }, width: { ideal: 640 }, height: { ideal: 480 } },
+        audio: false,
+      });
+      videoEl.srcObject = stream;
+      await videoEl.play();
+      phoneCamReady = true;
+      syncDockUI();
+
+      // Load exported 24-D GestureMLP + MediaPipe HandLandmarker directly on phone
+      const modelJson = await (await fetch("/gesture_model.json")).json();
+      const vision = await import("https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.18/vision_bundle.mjs");
+      const fileset = await vision.FilesetResolver.forVisionTasks("https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.18/wasm");
+      const handLm = await vision.HandLandmarker.createFromOptions(fileset, {
+        baseOptions: {
+          modelAssetPath: "https://storage.googleapis.com/mediapipe-models/hand_landmarker/hand_landmarker/float16/1/hand_landmarker.task",
+          delegate: "GPU",
+        },
+        runningMode: "VIDEO",
+        numHands: 1,
+      });
+
+      let probEma = [1, 0, 0, 0, 0];
+      let isPinching = false;
+      let smX = 0.5, smY = 0.5, smZ = 0.0;
+      let lastVTime = -1;
+
+      function extract24(pts) {
+        const d = (a, b) => Math.hypot(pts[a].x - pts[b].x, pts[a].y - pts[b].y);
+        const palmH = d(0, 9), palmW = d(5, 17);
+        const ps = Math.max(palmH, palmW * 1.15, 0.035);
+        const dn = (a, b) => d(a, b) / ps;
+        const tr = (pip, tip) => d(0, tip) / Math.max(d(0, pip), 1e-4);
+        const cc = (m, p, t) => {
+          const v1x = pts[p].x - pts[m].x, v1y = pts[p].y - pts[m].y;
+          const v2x = pts[t].x - pts[p].x, v2y = pts[t].y - pts[p].y;
+          const n1 = Math.hypot(v1x, v1y), n2 = Math.hypot(v2x, v2y);
+          return (n1 < 1e-5 || n2 < 1e-5) ? 0 : (v1x * v2x + v1y * v2y) / (n1 * n2);
+        };
+        const pcx = (pts[0].x + pts[5].x + pts[9].x + pts[13].x + pts[17].x) * 0.2;
+        const pcy = (pts[0].y + pts[5].y + pts[9].y + pts[13].y + pts[17].y) * 0.2;
+        const dp = (i) => Math.hypot(pts[i].x - pcx, pts[i].y - pcy) / ps;
+        return [
+          tr(6,8), tr(10,12), tr(14,16), tr(18,20),
+          dn(5,8), dn(9,12), dn(13,16), dn(17,20),
+          cc(5,6,8), cc(9,10,12), cc(13,14,16), cc(17,18,20),
+          dn(4,8), dn(4,12), dn(4,16), dn(4,20), dn(4,5), dn(4,17),
+          dn(8,12), dn(12,16), dn(16,20), dp(8), dp(12), dp(16)
+        ];
+      }
+
+      function mlpProbs(f) {
+        const x = f.map((v, i) => (v - modelJson.mean[i]) / Math.max(modelJson.std[i], 1e-4));
+        const a1 = modelJson.b1.map((b, j) => {
+          let s = b; for (let i = 0; i < x.length; i++) s += x[i] * modelJson.W1[i][j];
+          return Math.max(0, s);
+        });
+        const a2 = modelJson.b2.map((b, j) => {
+          let s = b; for (let i = 0; i < a1.length; i++) s += a1[i] * modelJson.W2[i][j];
+          return Math.max(0, s);
+        });
+        const logits = modelJson.b3.map((b, j) => {
+          let s = b; for (let i = 0; i < a2.length; i++) s += a2[i] * modelJson.W3[i][j];
+          return s;
+        });
+        const mx = Math.max(...logits);
+        const ex = logits.map(v => Math.exp(v - mx));
+        const sum = ex.reduce((a, b) => a + b, 0);
+        return ex.map(v => v / sum);
+      }
+
+      function phoneLoop() {
+        if (videoEl.readyState >= 2 && videoEl.currentTime !== lastVTime) {
+          lastVTime = videoEl.currentTime;
+          const res = handLm.detectForVideo(videoEl, performance.now());
+          if (res.landmarks && res.landmarks.length) {
+            // Mirror X for front camera
+            const rawLm = res.landmarks[0].map(p => ({ x: 1.0 - p.x, y: p.y, z: p.z }));
+            const feats = extract24(rawLm);
+            const probs = mlpProbs(feats);
+            probEma = probEma.map((v, i) => 0.62 * probs[i] + 0.38 * v);
+            const pinchR = feats[12];
+            const indexAbovePalm = (feats[21] > 0.46) && (feats[0] > 0.80);
+            const notOpenPalm = !(feats[1] > 1.14 && feats[2] > 1.14 && feats[3] > 1.14 && pinchR > 0.25);
+            if (isPinching) { if ((pinchR > 0.51 && probEma[2] < 0.42) || (!indexAbovePalm && probEma[2] < 0.6)) isPinching = false; }
+            else if ((pinchR < 0.39 || probEma[2] > 0.68) && indexAbovePalm && notOpenPalm) {
+              isPinching = true;
+            }
+            let gName = "NONE", conf = 0.5;
+            if (isPinching) { gName = "PINCH"; conf = Math.max(probEma[2], 0.88); }
+            else {
+              let best = 0;
+              for (let i = 1; i < 5; i++) if (i !== 2 && probEma[i] > probEma[best]) best = i;
+              gName = modelJson.classes[best]; conf = probEma[best];
+            }
+            const pt = gName === "PINCH"
+              ? { x: 0.25 * rawLm[4].x + 0.75 * rawLm[8].x, y: 0.25 * rawLm[4].y + 0.75 * rawLm[8].y }
+              : gName === "PALM" ? rawLm[9]
+              : gName === "TWO_FINGER" ? { x: 0.5 * (rawLm[8].x + rawLm[12].x), y: 0.5 * (rawLm[8].y + rawLm[12].y) }
+              : rawLm[8];
+            const mapReach = (v, lo, hi) => Math.max(0.0, Math.min(1.0, (v - lo) / (hi - lo)));
+            const rx = mapReach(pt.x, 0.06, 0.94);
+            const ry = mapReach(pt.y, 0.06, 0.84);
+            smX = 0.62 * rx + 0.38 * smX;
+            smY = 0.62 * ry + 0.38 * smY;
+            const ps = Math.hypot(rawLm[9].x - rawLm[0].x, rawLm[9].y - rawLm[0].y);
+            smZ = 0.35 * Math.max(-1, Math.min(1, (ps - 0.14) * 5)) + 0.65 * smZ;
+            handSnap = {
+              detected: true, gesture: gName, conf, nx: smX, ny: smY, nz: smZ,
+              lm: rawLm.map(p => [p.x, p.y]), cam_ready: true
+            };
+          } else {
+            isPinching = false;
+            handSnap = { detected: false, gesture: "NONE", conf: 0, nx: smX, ny: smY, nz: 0, lm: null, cam_ready: true };
+          }
+        }
+        requestAnimationFrame(phoneLoop);
+      }
+      requestAnimationFrame(phoneLoop);
+    } catch (err) {
+      document.getElementById("pill-text").textContent = "Front Cam permission needed (or use touch)";
+    }
+  }
+
+  // Mouse & keyboard fallback
+  let mouseActive = false, mouseNx = 0.5, mouseNy = 0.5, mouseLeft = false, mouseRight = false, mouseOrbit = false;
+  let lastMx = 0, lastMy = 0, spaceDown = false, eDown = false, oDown = false, breathRadius = 0.0;
+  window.addEventListener("keydown", (e) => {
+    if (e.code === "Space") spaceDown = true;
+    if (e.key === "e" || e.key === "E") eDown = true;
+    if (e.key === "o" || e.key === "O") oDown = true;
+    if (e.key === "f" || e.key === "F") toggleFog();
+    if (e.key === "t" || e.key === "T") toggleTrain();
+    if (e.key === "[" || e.key === "-") {
+      stencilWidthPx = Math.max(1.5, stencilWidthPx - 2.0);
+      const r = document.getElementById("web-w-range"), l = document.getElementById("web-w-lbl");
+      if (r) r.value = String(stencilWidthPx); if (l) l.textContent = `W:${Math.round(stencilWidthPx)}`;
+    }
+    if (e.key === "]" || e.key === "=") {
+      stencilWidthPx = Math.min(48, stencilWidthPx + 2.0);
+      const r = document.getElementById("web-w-range"), l = document.getElementById("web-w-lbl");
+      if (r) r.value = String(stencilWidthPx); if (l) l.textContent = `W:${Math.round(stencilWidthPx)}`;
+    }
+    if (e.key === "b" || e.key === "B") { selStyleIdx = (selStyleIdx + 1) % STYLES.length; syncDockUI(); }
+    if (e.key === "s" || e.key === "S") { symEnabled = !symEnabled; syncDockUI(); }
+    if (e.key === "r" || e.key === "R") rainifyLast();
+    if (e.key === "z" || e.key === "Z") doUndo();
+    if (e.key === "c" || e.key === "C") doClear();
+    if (e.key === "v" || e.key === "V") { arMode = !arMode; syncDockUI(); }
+    if (e.key === "w" || e.key === "W") { windEnabled = !windEnabled; syncDockUI(); }
+    if (e.key === "m" || e.key === "M") { physModeIdx = (physModeIdx + 1) % MODES.length; syncDockUI(); }
+    if (e.key === "h" || e.key === "H") document.getElementById("guide-card").classList.toggle("hidden");
+    if (e.key === "Escape") { camYaw = 0; camPitch = 0.08; camDist = 8.4; if (calibActive) toggleTrain(); }
+    if (e.key === "ArrowLeft") camYaw -= 0.08;
+    if (e.key === "ArrowRight") camYaw += 0.08;
+    if (e.key === "ArrowUp") camPitch = Math.min(1.1, camPitch + 0.06);
+    if (e.key === "ArrowDown") camPitch = Math.max(-0.5, camPitch - 0.06);
+  });
+  window.addEventListener("keyup", (e) => {
+    if (e.code === "Space") spaceDown = false;
+    if (e.key === "e" || e.key === "E") eDown = false;
+    if (e.key === "o" || e.key === "O") oDown = false;
+  });
+  window.addEventListener("wheel", (e) => {
+    camDist = Math.max(4.0, Math.min(16.0, camDist + Math.sign(e.deltaY) * 0.55));
+  });
+  window.addEventListener("contextmenu", (e) => e.preventDefault());
+  window.addEventListener("pointermove", (e) => {
+    mouseActive = true;
+    mouseNx = e.clientX / Math.max(1, W);
+    mouseNy = e.clientY / Math.max(1, H);
+    if (mouseOrbit) {
+      camYaw += (e.clientX - lastMx) * 0.0065;
+      camPitch = Math.max(-0.55, Math.min(1.15, camPitch + (e.clientY - lastMy) * 0.0055));
+    }
+    lastMx = e.clientX; lastMy = e.clientY;
+  });
+  window.addEventListener("pointerdown", (e) => {
+    mouseActive = true; lastMx = e.clientX; lastMy = e.clientY;
+    if (e.button === 1 || (e.button === 0 && spaceDown)) mouseOrbit = true;
+    else if (e.button === 0) mouseLeft = true;
+    else if (e.button === 2) mouseRight = true;
+  });
+  window.addEventListener("pointerup", (e) => {
+    if (e.button === 0 || e.button === 1) mouseOrbit = false;
+    if (e.button === 0) mouseLeft = false;
+    if (e.button === 2) mouseRight = false;
+  });
+
+  // Lasso state
+  let lassoPx = [];
+  let lassoArc = 0;
+  let lassoCooldown = 0;
+  function pointInPoly(px, py, poly) {
+    let inside = false;
+    for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
+      const xi = poly[i][0], yi = poly[i][1], xj = poly[j][0], yj = poly[j][1];
+      if (((yi > py) !== (yj > py)) && (px < (xj - xi) * (py - yi) / ((yj - yi) + 1e-8) + xi)) inside = !inside;
+    }
+    return inside;
+  }
+  function finishLasso() {
+    if (lassoPx.length < 10 || lassoArc < 140) { lassoPx = []; lassoArc = 0; return; }
+    const lastId = strokes.length ? strokes[strokes.length - 1].id : -1;
+    const captured = [], remaining = [];
+    let pMinX = 1e9, pMaxX = -1e9, pMinY = 1e9, pMaxY = -1e9, cx = 0, cy = 0;
+    for (const [x, y] of lassoPx) {
+      if (x < pMinX) pMinX = x; if (x > pMaxX) pMaxX = x;
+      if (y < pMinY) pMinY = y; if (y > pMaxY) pMaxY = y;
+      cx += x; cy += y;
+    }
+    cx /= lassoPx.length; cy /= lassoPx.length;
+
+    for (const st of strokes) {
+      let insideCount = 0, sx = 0, sy = 0, sMinX = 1e9, sMaxX = -1e9, sMinY = 1e9, sMaxY = -1e9;
+      for (const p of st.pts) {
+        const [px, py] = project3D(p[0], p[1], p[2]);
+        if (pointInPoly(px, py, lassoPx)) insideCount++;
+        sx += px; sy += py;
+        if (px < sMinX) sMinX = px; if (px > sMaxX) sMaxX = px;
+        if (py < sMinY) sMinY = py; if (py > sMaxY) sMaxY = py;
+      }
+      const frac = insideCount / Math.max(1, st.pts.length);
+      sx /= st.pts.length; sy /= st.pts.length;
+      const centIn = pointInPoly(sx, sy, lassoPx);
+      const overlap = !(sMaxX < pMinX - 24 || sMinX > pMaxX + 24 || sMaxY < pMinY - 24 || sMinY > pMaxY + 24);
+      const distC = Math.hypot(sx - cx, sy - cy);
+      let hit = frac >= 0.22 || centIn;
+      if (!hit && st.id === lastId && overlap && (frac >= 0.08 || distC < Math.max(pMaxX - pMinX, pMaxY - pMinY) * 0.65 + 45)) hit = true;
+      if (hit) captured.push(st); else remaining.push(st);
+    }
+    lassoPx = []; lassoArc = 0;
+    if (captured.length) {
+      pushUndo();
+      strokes = remaining;
+      if (activeStroke && captured.includes(activeStroke)) activeStroke = null;
+      rainifyStrokes(captured);
+      lassoCooldown = performance.now() + 550;
+    }
+  }
+
+  // Hover dwell tracking on bottom dock
+  let hoverId = null, hoverT0 = 0, hoverCooldown = 0, pinchUiLock = false;
+  let prevWorld = null, lastTime = performance.now(), fpsSmooth = 60;
+
+  function stepFrame(nowMs) {
+    const dt = Math.max(0.001, Math.min(0.04, (nowMs - lastTime) / 1000));
+    lastTime = nowMs;
+    const elapsed = nowMs / 1000;
+    fpsSmooth = 0.92 * fpsSmooth + 0.08 * (1 / dt);
+
+    // Unified input
+    let nx = 0.5, ny = 0.5, nz = 0.0, g = "NONE";
+    if (handSnap.detected) {
+      nx = handSnap.nx; ny = handSnap.ny; nz = handSnap.nz; g = handSnap.gesture;
+    } else if (mouseActive) {
+      nx = mouseNx; ny = mouseNy;
+      g = eDown ? "PALM" : mouseRight ? "TWO_FINGER" : mouseLeft ? "PINCH" : "CURSOR";
+    }
+    const cpx = nx * W, cpy = ny * H;
+    const cursorWorld = g !== "NONE" ? screenNormToWorld(nx, ny, nz) : null;
+    let handVel = [0, 0, 0];
+    if (cursorWorld && prevWorld) {
+      handVel = [
+        Math.max(-16, Math.min(16, (cursorWorld[0] - prevWorld[0]) / dt)),
+        Math.max(-16, Math.min(16, (cursorWorld[1] - prevWorld[1]) / dt)),
+        Math.max(-16, Math.min(16, (cursorWorld[2] - prevWorld[2]) / dt)),
+      ];
+    }
+    prevWorld = cursorWorld ? [...cursorWorld] : null;
+
+    // Dock hit test (1-finger dwell or pinch)
+    let hoveredEntry = null;
+    for (const e of dockEntries) {
+      const r = e.el.getBoundingClientRect();
+      const hit = g !== "NONE" && cpx >= r.left - 6 && cpx <= r.right + 6 && cpy >= r.top - 10 && cpy <= r.bottom + 10;
+      e.el.classList.toggle("hovered", hit);
+      if (hit) hoveredEntry = e;
+      if (e.bar) e.bar.style.width = "0%";
+    }
+    let dwellProg = 0;
+    if (hoveredEntry && (g === "CURSOR" || g === "PINCH")) {
+      if (g === "PINCH") {
+        if (!pinchUiLock && nowMs >= hoverCooldown && !mouseLeft) {
+          triggerDock(hoveredEntry);
+          pinchUiLock = true;
+          hoverCooldown = nowMs + 450;
+        }
+      } else {
+        if (hoverId !== hoveredEntry.id) { hoverId = hoveredEntry.id; hoverT0 = nowMs; }
+        else if (nowMs >= hoverCooldown) {
+          dwellProg = (nowMs - hoverT0) / 480;
+          if (hoveredEntry.bar) hoveredEntry.bar.style.width = `${Math.min(100, dwellProg * 100)}%`;
+          if (dwellProg >= 1.0) {
+            triggerDock(hoveredEntry);
+            hoverCooldown = nowMs + 650;
+            hoverT0 = nowMs + 650;
+            dwellProg = 0;
+          }
+        }
+      }
+    } else hoverId = null;
+    if (g !== "PINCH") pinchUiLock = false;
+
+    // Calibration wizard
+    if (calibActive && !calibInFlight) {
+      const [gTarget, promptText] = CALIB_POSES[calibStep];
+      document.getElementById("calib-title").textContent = promptText;
+      document.getElementById("calib-sub").textContent = handSnap.detected
+        ? `Capturing your hand... ${calibCount}/22`
+        : "Show your hand clearly to the camera (T or Esc to cancel)";
+      document.getElementById("calib-bar-fg").style.width = `${(calibCount / 22) * 100}%`;
+      if (handSnap.detected) {
+        calibInFlight = true;
+        fetch("/api/train", { method: "POST", body: JSON.stringify({ action: "capture", gesture: gTarget }) })
+          .then(r => r.json()).then(async (res) => {
+            if (res.captured) calibCount++;
+            if (calibCount >= 22) {
+              calibStep++; calibCount = 0; playTone(880, 0.06);
+              if (calibStep >= CALIB_POSES.length) {
+                const fin = await (await fetch("/api/train", { method: "POST", body: JSON.stringify({ action: "finish" }) })).json();
+                calibActive = false;
+                document.getElementById("calib-title").textContent = `Hand Model Trained! (${((fin.acc || 1) * 100).toFixed(1)}%)`;
+                document.getElementById("calib-sub").textContent = "Personalized gesture recognition saved!";
+                document.getElementById("calib-bar-fg").style.width = "100%";
+                playTone(1046, 0.18, 0.08);
+                syncDockUI();
+                setTimeout(() => { if (!calibActive) document.getElementById("calib-card").style.display = "none"; }, 2200);
+              }
+            }
+          }).finally(() => { calibInFlight = false; });
+      }
+    }
+
+    // Gesture actions
+    if (!calibActive && g === "PINCH" && !pinchUiLock && !hoveredEntry && cursorWorld) {
+      if (lassoPx.length) finishLasso();
+      if (fogEnabled) {
+        // In Fog Mode: write directly by erasing fog to become transparent (NO colored line!)
+        activeStroke = null; activeSymStroke = null;
+        const carveRad = Math.max(0.016, Math.min(0.15, 0.046 * (stencilWidthPx / 10.5)));
+        stampFogClear(nx, ny, carveRad, 0.62, 0.95);
+        if (symEnabled) stampFogClear(1.0 - nx, ny, carveRad, 0.62, 0.95);
+      } else {
+        const sw = PALETTE[selColorIdx];
+        const col = sw.rainbow
+          ? [127 + 127 * Math.sin(elapsed * 2.6), 127 + 127 * Math.sin(elapsed * 2.6 + 2.09), 127 + 127 * Math.sin(elapsed * 2.6 + 4.18)]
+          : sw.rgb;
+        if (!activeStroke) {
+          pushUndo();
+          const stMeta = STYLES[selStyleIdx];
+          const rad = stencilWidthPx * stMeta.rMul;
+          activeStroke = { id: nextStrokeId++, radius: rad, alpha: stMeta.alpha, pts: [[...cursorWorld]], cols: [[...col]] };
+          strokes.push(activeStroke);
+          if (symEnabled) {
+            activeSymStroke = { id: nextStrokeId++, radius: rad, alpha: stMeta.alpha, pts: [[-cursorWorld[0], cursorWorld[1], cursorWorld[2]]], cols: [[...col]] };
+            strokes.push(activeSymStroke);
+          }
+        } else {
+          const lp = activeStroke.pts[activeStroke.pts.length - 1];
+          if (Math.hypot(cursorWorld[0] - lp[0], cursorWorld[1] - lp[1], cursorWorld[2] - lp[2]) >= 0.030) {
+            activeStroke.pts.push([...cursorWorld]);
+            activeStroke.cols.push([...col]);
+            if (activeSymStroke) {
+              activeSymStroke.pts.push([-cursorWorld[0], cursorWorld[1], cursorWorld[2]]);
+              activeSymStroke.cols.push([...col]);
+            }
+            if (STYLES[selStyleIdx].sparks) {
+              particles.push({
+                x: cursorWorld[0], y: cursorWorld[1], z: cursorWorld[2],
+                vx: (Math.random()-0.5)*1.6, vy: 0.6+Math.random()*1.2, vz: (Math.random()-0.5)*1.6,
+                r: col[0], g: col[1], b: col[2], life: 0.45, maxLife: 0.45, kind: "SPLASH", size: 1.0
+              });
+            }
+          }
+        }
+      }
+    } else {
+      for (const st of [activeStroke, activeSymStroke]) {
+        if (st && st.pts.length < 2) {
+          const p0 = st.pts[0];
+          st.pts.push([p0[0] + 0.015, p0[1], p0[2]]);
+          st.cols.push([...st.cols[0]]);
+        }
+      }
+      activeStroke = null;
+      activeSymStroke = null;
+    }
+
+    if (!calibActive && g === "PALM" && cursorWorld) {
+      lassoPx = []; lassoArc = 0;
+      const r2 = 0.72 * 0.72;
+      const pxR2 = 76 * 76;
+      let changed = false;
+      const nextStrokes = [];
+      for (const st of strokes) {
+        const keep = st.pts.map(p => {
+          const [sx, sy] = project3D(p[0], p[1], p[2]);
+          const dPx2 = (sx - cpx) ** 2 + (sy - cpy) ** 2;
+          const d3d2 = (p[0]-cursorWorld[0])**2 + (p[1]-cursorWorld[1])**2 + (p[2]-cursorWorld[2])**2;
+          return dPx2 > pxR2 && d3d2 > r2;
+        });
+        if (keep.every(Boolean)) { nextStrokes.push(st); continue; }
+        if (!changed) { pushUndo(); changed = true; }
+        let cp = [], cc = [];
+        for (let i = 0; i < st.pts.length; i++) {
+          if (keep[i]) { cp.push(st.pts[i]); cc.push(st.cols[i]); }
+          else {
+            if (cp.length >= 2) nextStrokes.push({ id: nextStrokeId++, radius: st.radius, alpha: st.alpha, pts: cp, cols: cc });
+            cp = []; cc = [];
+          }
+        }
+        if (cp.length >= 2) nextStrokes.push({ id: nextStrokeId++, radius: st.radius, alpha: st.alpha, pts: cp, cols: cc });
+      }
+      if (changed) { activeStroke = null; activeSymStroke = null; strokes = nextStrokes; }
+      stampFogClear(nx, ny, 0.12, 0.72, 0.98);
+    }
+
+    if (!calibActive && g === "TWO_FINGER" && nowMs >= lassoCooldown) {
+      if (!lassoPx.length) { lassoPx.push([cpx, cpy]); lassoArc = 0; }
+      else {
+        const [lx, ly] = lassoPx[lassoPx.length - 1];
+        const seg = Math.hypot(cpx - lx, cpy - ly);
+        if (seg >= 5) {
+          lassoPx.push([cpx, cpy]); lassoArc += seg;
+          const [sx, sy] = lassoPx[0];
+          if (lassoPx.length >= 10 && lassoArc >= 150 && Math.hypot(cpx - sx, cpy - sy) <= 68) finishLasso();
+        }
+      }
+    } else if (lassoPx.length) {
+      finishLasso();
+    }
+
+    // Breath-to-Fog & Erase (open mouth detected by FaceMesh, or hold 'O' key)
+    const isBlowing = !calibActive && (Boolean(handSnap.mouth_open) || oDown);
+    if (isBlowing) {
+      const bx = handSnap.mouth_open ? (handSnap.mouth_nx ?? 0.5) : nx;
+      const by = handSnap.mouth_open ? (handSnap.mouth_ny ?? 0.5) : ny;
+      if (!fogEnabled) {
+        fogEnabled = true;
+        fogMaskFloat.fill(0.0);
+        fogMeltFloat.fill(0.0);
+        fogAmount = 1.0;
+        syncDockUI();
+      }
+      breathRadius = Math.min(0.62, Math.max(0.18, breathRadius + 0.36 * dt));
+      const aspect = W / Math.max(1, H);
+      const cxF = bx * FOG_W, cyF = by * FOG_H;
+      const rxF = (breathRadius / aspect) * FOG_W * 1.4, ryF = breathRadius * FOG_H * 1.4;
+      for (let y = Math.max(0, Math.floor(cyF - ryF * 1.8)); y <= Math.min(FOG_H - 1, Math.ceil(cyF + ryF * 1.8)); y++) {
+        const dy = (y - cyF) / Math.max(1, ryF);
+        for (let x = Math.max(0, Math.floor(cxF - rxF * 1.8)); x <= Math.min(FOG_W - 1, Math.ceil(cxF + rxF * 1.8)); x++) {
+          const dx = (x - cxF) / Math.max(1, rxF);
+          const r2 = dx * dx + dy * dy;
+          if (r2 > 3.2) continue;
+          const cl = Math.exp(-r2 * 1.7);
+          const idx = y * FOG_W + x;
+          fogMaskFloat[idx] = Math.min(1.0, fogMaskFloat[idx] + cl * 3.2 * dt);
+          fogMeltFloat[idx] = Math.max(0.0, fogMeltFloat[idx] - cl * 4.0 * dt);
+        }
+      }
+      // Erase written strokes touched by expanding breath fog
+      if (strokes.length) {
+        const eraseR = breathRadius * 0.85;
+        let changed = false;
+        const nextS = [];
+        for (const st of strokes) {
+          const keep = st.pts.map(p => {
+            const [px, py] = project3D(p[0], p[1], p[2]);
+            const d = Math.hypot((px / Math.max(1, W) - bx) * aspect, py / Math.max(1, H) - by);
+            return d > eraseR;
+          });
+          if (keep.every(Boolean)) { nextS.push(st); continue; }
+          if (!changed) { pushUndo(); changed = true; }
+          let cp = [], cc = [];
+          for (let i = 0; i < st.pts.length; i++) {
+            if (keep[i]) { cp.push(st.pts[i]); cc.push(st.cols[i]); }
+            else {
+              if (cp.length >= 2) nextS.push({ id: nextStrokeId++, radius: st.radius, alpha: st.alpha, pts: cp, cols: cc });
+              cp = []; cc = [];
+            }
+          }
+          if (cp.length >= 2) nextS.push({ id: nextStrokeId++, radius: st.radius, alpha: st.alpha, pts: cp, cols: cc });
+        }
+        if (changed) { activeStroke = null; activeSymStroke = null; strokes = nextS; }
+      }
+    } else {
+      breathRadius = Math.max(0.0, breathRadius - 0.6 * dt);
+    }
+
+    // Step Physics (Emitters + Particles + 3D Stroke Collisions + Hand Forces + Ripples)
+    const aliveEm = [];
+    for (const em of emitters) {
+      em.age += dt;
+      if (!endlessClouds && em.age >= em.dur) continue;
+      aliveEm.push(em);
+      em.accum += dt * Math.min(95, Math.max(30, em.pts.length * 1.5));
+      while (em.accum >= 1 && particles.length < 4200) {
+        em.accum -= 1;
+        const idx = (Math.random() * em.pts.length) | 0;
+        const p = em.pts[idx], c = em.cols[idx];
+        particles.push({
+          x: p[0] + (Math.random() - 0.5) * 0.12, y: p[1], z: p[2] + (Math.random() - 0.5) * 0.12,
+          vx: (Math.random() - 0.5) * 0.35, vy: em.mode === "ORBS" ? 0.4 : -0.6 - Math.random() * 0.9,
+          vz: (Math.random() - 0.5) * 0.35, r: c[0], g: c[1], b: c[2],
+          life: 2.8 + Math.random() * 1.6, maxLife: 4.4, kind: em.mode, size: 1.0 + Math.random() * 0.6
+        });
+      }
+    }
+    emitters = aliveEm;
+
+    // Collect stroke segments for collision
+    const segs = [];
+    for (const st of strokes) {
+      const step = st.pts.length > 40 ? 2 : 1;
+      for (let i = 0; i + step < st.pts.length; i += step) {
+        segs.push([st.pts[i], st.pts[i + step], 0.14]);
+      }
+    }
+
+    const nextParts = [];
+    for (let i = 0; i < particles.length; i++) {
+      const p = particles[i];
+      p.life -= dt;
+      if (p.life <= 0) continue;
+
+      if (p.kind === "RAIN") {
+        p.vx += Math.sin(elapsed * 2.1 + p.y * 1.9 + p.z) * 0.45 * dt;
+        p.vz += Math.cos(elapsed * 1.8 + p.x * 1.7 + p.y) * 0.45 * dt;
+        p.vy += -7.8 * dt;
+        p.vx *= 1 - 0.22 * dt; p.vz *= 1 - 0.22 * dt;
+      } else if (p.kind === "SNOW") {
+        p.vy += -1.35 * dt;
+        p.vx += Math.sin(elapsed * 2.7 + p.y * 2.2) * 1.5 * dt;
+        p.vx *= 1 - 1.2 * dt; p.vz *= 1 - 1.2 * dt;
+      } else if (p.kind === "ORBS") {
+        p.vy += Math.sin(elapsed * 1.8 + p.x + p.z) * 1.4 * dt;
+        p.vx *= 1 - 0.55 * dt; p.vz *= 1 - 0.55 * dt;
+      } else if (p.kind === "SPARKS") {
+        p.vx += -p.z * 1.4 * dt; p.vz += p.x * 1.4 * dt;
+        p.vy += Math.sin(elapsed * 4.2 + p.x * 3) * 1.6 * dt;
+      } else if (p.kind === "PETALS") {
+        p.vy += (-1.05 + Math.sin(elapsed * 3.8 + p.x * 3.5) * 0.75) * dt;
+        p.vx += Math.cos(elapsed * 2.9 + p.y * 2.5) * 2.2 * dt;
+        p.vz += Math.sin(elapsed * 2.4 + p.x * 2.1) * 1.6 * dt;
+        p.vx *= 1 - 1.5 * dt; p.vz *= 1 - 1.5 * dt;
+      } else if (p.kind === "FIREWORKS") {
+        p.vy += -4.2 * dt;
+        p.vx *= 1 - 1.15 * dt; p.vz *= 1 - 1.15 * dt;
+      } else {
+        p.vy += -6.5 * dt;
+      }
+      if (windEnabled) p.vx += (2.4 + 1.2 * Math.sin(elapsed * 1.4)) * dt;
+
+      // Hand forces
+      if (cursorWorld) {
+        const dx = p.x - cursorWorld[0], dy = p.y - cursorWorld[1], dz = p.z - cursorWorld[2];
+        const d2 = dx * dx + dy * dy + dz * dz;
+        if (g === "PALM" && d2 < 1.55) {
+          const d = Math.sqrt(Math.max(1e-4, d2));
+          const nxH = dx / d, nyH = dy / d, nzH = dz / d;
+          p.x = cursorWorld[0] + nxH * 1.26; p.y = cursorWorld[1] + nyH * 1.26; p.z = cursorWorld[2] + nzH * 1.26;
+          const vn = p.vx * nxH + p.vy * nyH + p.vz * nzH;
+          if (vn < 0) { p.vx -= 1.65 * vn * nxH; p.vy -= 1.65 * vn * nyH; p.vz -= 1.65 * vn * nzH; }
+          p.vx += handVel[0] * 0.45; p.vy += handVel[1] * 0.45 + 0.35; p.vz += handVel[2] * 0.45;
+        } else if ((g === "CURSOR" || g === "TWO_FINGER") && d2 < 0.72) {
+          const d = Math.sqrt(Math.max(1e-4, d2));
+          const f = 1 - d / 0.85;
+          p.vx += ((dx / d) * 6.0 - (dz / d) * 4.2) * f * dt + handVel[0] * 0.65 * f;
+          p.vy += ((dy / d) * 6.0 + 0.4) * f * dt + handVel[1] * 0.65 * f;
+          p.vz += ((dz / d) * 6.0 + (dx / d) * 4.2) * f * dt + handVel[2] * 0.65 * f;
+        }
+      }
+
+      p.x += p.vx * dt; p.y += p.vy * dt; p.z += p.vz * dt;
+
+      // Collide with solid 3D strokes
+      if (p.kind !== "SPLASH" && segs.length) {
+        for (let s = 0; s < segs.length; s++) {
+          const [a, b, rHit] = segs[s];
+          const abx = b[0] - a[0], aby = b[1] - a[1], abz = b[2] - a[2];
+          const ab2 = Math.max(1e-5, abx*abx + aby*aby + abz*abz);
+          const t = Math.max(0, Math.min(1, ((p.x-a[0])*abx + (p.y-a[1])*aby + (p.z-a[2])*abz) / ab2));
+          const cx = a[0] + t*abx, cy = a[1] + t*aby, cz = a[2] + t*abz;
+          const dx = p.x - cx, dy = p.y - cy, dz = p.z - cz;
+          const d2 = dx*dx + dy*dy + dz*dz;
+          if (d2 < rHit * rHit) {
+            const d = Math.sqrt(Math.max(1e-5, d2));
+            const nxS = dx/d, nyS = dy/d, nzS = dz/d;
+            p.x = cx + nxS * (rHit + 0.015); p.y = cy + nyS * (rHit + 0.015); p.z = cz + nzS * (rHit + 0.015);
+            const vn = p.vx * nxS + p.vy * nyS + p.vz * nzS;
+            if (vn < 0) {
+              p.vx -= 1.5 * vn * nxS; p.vy -= 1.5 * vn * nyS; p.vz -= 1.5 * vn * nzS;
+              if (nowMs - lastPlink > 65) { lastPlink = nowMs; playTone(523 + ((i * 73) % 500), 0.09, 0.03); }
+              if (nextParts.length < 4000 && Math.random() < 0.45) {
+                nextParts.push({
+                  x: p.x, y: p.y, z: p.z,
+                  vx: (Math.random()-0.5)*2.2, vy: 0.7 + Math.random()*1.4, vz: (Math.random()-0.5)*2.2,
+                  r: p.r, g: p.g, b: p.b, life: 0.35, maxLife: 0.35, kind: "SPLASH", size: 0.75
+                });
+              }
+            }
+            break;
+          }
+        }
+      }
+
+      // Floor bounce & ripples
+      if (p.y <= FLOOR_Y && p.vy < 0) {
+        p.y = FLOOR_Y + 0.01;
+        if (p.kind === "RAIN") {
+          p.vy = Math.abs(p.vy) * 0.25 + 0.35;
+          p.vx += (Math.random() - 0.5) * 1.1;
+          p.kind = "SPLASH";
+          p.life = Math.min(p.life, 0.3);
+          if (ripples.length < 80 && Math.random() < 0.35) {
+            ripples.push({ x: p.x, z: p.z, age: 0, maxAge: 0.7, r: p.r, g: p.g, b: p.b });
+          }
+        } else {
+          p.vy = Math.abs(p.vy) * 0.6;
+        }
+      }
+      nextParts.push(p);
+    }
+    particles = nextParts;
+    ripples = ripples.filter(r => (r.age += dt) < r.maxAge);
+
+    // ---- RENDER 3D SCENE ----
+    sctx.clearRect(0, 0, W, H);
+    if (!arMode) {
+      const grad = sctx.createRadialGradient(W*0.5, H*0.45, 40, W*0.5, H*0.5, W*0.7);
+      grad.addColorStop(0, "#101b36");
+      grad.addColorStop(1, "#050711");
+      sctx.fillStyle = grad;
+      sctx.fillRect(0, 0, W, H);
+    }
+
+    // 3D Floor Grid
+    sctx.lineWidth = 1;
+    for (let v = -6.3; v <= 6.31; v += 0.7) {
+      const isAxis = Math.abs(v) < 0.05;
+      sctx.strokeStyle = isAxis ? "rgba(70, 200, 255, 0.26)" : "rgba(90, 140, 220, 0.12)";
+      const a = project3D(-6.3, FLOOR_Y, v), b = project3D(6.3, FLOOR_Y, v);
+      sctx.beginPath(); sctx.moveTo(a[0], a[1]); sctx.lineTo(b[0], b[1]); sctx.stroke();
+      const c = project3D(v, FLOOR_Y, -6.3), d = project3D(v, FLOOR_Y, 6.3);
+      sctx.beginPath(); sctx.moveTo(c[0], c[1]); sctx.lineTo(d[0], d[1]); sctx.stroke();
+    }
+
+    // Floor Ripples
+    for (const r of ripples) {
+      const t = r.age / r.maxAge, rad = 0.06 + t * 0.45, alpha = (1 - t) * 0.75;
+      sctx.strokeStyle = `rgba(${r.r|0},${r.g|0},${r.b|0},${alpha})`;
+      sctx.lineWidth = 2;
+      sctx.beginPath();
+      for (let s = 0; s <= 18; s++) {
+        const ang = (s / 18) * Math.PI * 2;
+        const pt = project3D(r.x + Math.cos(ang)*rad, FLOOR_Y + 0.015, r.z + Math.sin(ang)*rad);
+        if (s === 0) sctx.moveTo(pt[0], pt[1]); else sctx.lineTo(pt[0], pt[1]);
+      }
+      sctx.stroke();
+    }
+
+    // 3D Volumetric & Translucent Strokes
+    sctx.lineCap = "round"; sctx.lineJoin = "round";
+    for (const st of strokes) {
+      if (st.pts.length < 2) continue;
+      sctx.save();
+      sctx.globalAlpha = st.alpha !== undefined ? st.alpha : 0.65;
+      for (let i = 0; i < st.pts.length - 1; i++) {
+        const p0 = project3D(...st.pts[i]);
+        const p1 = project3D(...st.pts[i + 1]);
+        const col = st.cols[i];
+        const wPx = st.radius * (p0[3] / (H * 0.13));
+        sctx.strokeStyle = `rgba(${col[0]|0},${col[1]|0},${col[2]|0},0.34)`;
+        sctx.lineWidth = wPx * 2.1;
+        sctx.beginPath(); sctx.moveTo(p0[0], p0[1]); sctx.lineTo(p1[0], p1[1]); sctx.stroke();
+
+        sctx.strokeStyle = `rgb(${col[0]|0},${col[1]|0},${col[2]|0})`;
+        sctx.lineWidth = wPx;
+        sctx.beginPath(); sctx.moveTo(p0[0], p0[1]); sctx.lineTo(p1[0], p1[1]); sctx.stroke();
+
+        sctx.strokeStyle = "rgba(255,255,255,0.48)";
+        sctx.lineWidth = Math.max(1.5, wPx * 0.28);
+        sctx.beginPath(); sctx.moveTo(p0[0], p0[1]); sctx.lineTo(p1[0], p1[1]); sctx.stroke();
+      }
+      sctx.restore();
+    }
+
+    // Silhouette Rain Cloud Glow
+    for (const em of emitters) {
+      const fade = endlessClouds ? 1.0 : Math.max(0, 1 - em.age / em.dur);
+      const step = Math.max(1, (em.pts.length / 26) | 0);
+      for (let i = 0; i < em.pts.length; i += step) {
+        const p = em.pts[i], c = em.cols[i];
+        const pr = project3D(p[0], p[1] + 0.04 * Math.sin(elapsed * 3 + p[0] * 4), p[2]);
+        sctx.fillStyle = `rgba(${c[0]|0},${c[1]|0},${c[2]|0},${0.28 * fade})`;
+        sctx.beginPath(); sctx.arc(pr[0], pr[1], 10, 0, Math.PI * 2); sctx.fill();
+      }
+    }
+
+    // Rain Streaks & Physics Particles
+    for (const p of particles) {
+      const pr = project3D(p.x, p.y, p.z);
+      const a = Math.min(1, (p.life / p.maxLife) * 1.4);
+      if (p.kind === "RAIN") {
+        const tail = project3D(p.x - p.vx * 0.036, p.y - p.vy * 0.036, p.z - p.vz * 0.036);
+        sctx.strokeStyle = `rgba(${p.r|0},${p.g|0},${p.b|0},${a * 0.92})`;
+        sctx.lineWidth = 2.4;
+        sctx.beginPath(); sctx.moveTo(pr[0], pr[1]); sctx.lineTo(tail[0], tail[1]); sctx.stroke();
+      } else {
+        const rad = Math.max(2, p.size * (pr[3] / (H * 0.22)));
+        sctx.fillStyle = `rgba(${p.r|0},${p.g|0},${p.b|0},${a * 0.85})`;
+        sctx.beginPath(); sctx.arc(pr[0], pr[1], rad, 0, Math.PI * 2); sctx.fill();
+      }
+    }
+
+    // 3D Cursor & Eraser Sphere
+    if (cursorWorld) {
+      const pTop = project3D(...cursorWorld);
+      const pBot = project3D(cursorWorld[0], FLOOR_Y, cursorWorld[2]);
+      const sw = PALETTE[selColorIdx];
+      const cStr = g === "PALM" ? "255,95,120" : g === "TWO_FINGER" ? "115,242,255" : sw.rgb.join(",");
+      sctx.strokeStyle = `rgba(${cStr},0.45)`;
+      sctx.lineWidth = 1.5;
+      sctx.beginPath(); sctx.moveTo(pTop[0], pTop[1]); sctx.lineTo(pBot[0], pBot[1]); sctx.stroke();
+      const radPx = g === "PALM" ? 56 : 16;
+      sctx.strokeStyle = `rgba(${cStr},0.85)`;
+      sctx.lineWidth = 2.2;
+      sctx.beginPath(); sctx.arc(pTop[0], pTop[1], radPx, 0, Math.PI * 2); sctx.stroke();
+    }
+
+    // ---- FROSTED FOG BLUR COMPOSITE ----
+    const targetFog = fogEnabled ? 1.0 : 0.0;
+    fogAmount += (targetFog - fogAmount) * Math.min(1, dt * (fogEnabled ? 3.0 : 4.5));
+    fctx.clearRect(0, 0, W, H);
+    if (fogAmount > 0.01) {
+      // Diffuse warmth along written strokes -> fog slowly melts transparent
+      for (let y = 1; y < FOG_H - 1; y++) {
+        for (let x = 1; x < FOG_W - 1; x++) {
+          const i = y * FOG_W + x;
+          const m = fogMeltFloat[i];
+          if (m > 0.01) {
+            fogMaskFloat[i] = Math.max(0, fogMaskFloat[i] - m * 1.15 * dt);
+            fogMeltFloat[i] = Math.max(0, m - 0.52 * dt);
+          }
+        }
+      }
+      // Rain streaks clear fog
+      for (let i = 0; i < particles.length; i += Math.max(1, (particles.length / 28) | 0)) {
+        const p = particles[i];
+        if (p.kind !== "RAIN") continue;
+        const [px, py] = project3D(p.x, p.y, p.z);
+        const gx = Math.max(1, Math.min(FOG_W - 2, ((px / W) * FOG_W) | 0));
+        const gy = Math.max(1, Math.min(FOG_H - 2, ((py / H) * FOG_H) | 0));
+        fogMaskFloat[gy * FOG_W + gx] *= 0.84;
+      }
+
+      // Draw blurred snapshot of webcam + 3D scene
+      fbctx.save();
+      fbctx.clearRect(0, 0, fogBlurOff.width, fogBlurOff.height);
+      fbctx.filter = "blur(10px)";
+      const camEl = isPhoneMode ? document.getElementById("phone-cam") : document.getElementById("cam-bg");
+      const camOk = isPhoneMode ? (arMode && phoneCamReady && camEl.readyState >= 2) : (arMode && handSnap.cam_ready && camEl.complete && camEl.naturalWidth > 0);
+      if (camOk) {
+        try {
+          fbctx.globalAlpha = 0.5;
+          fbctx.drawImage(camEl, 0, 0, fogBlurOff.width, fogBlurOff.height);
+          fbctx.globalAlpha = 1.0;
+        } catch {}
+      }
+      fbctx.drawImage(sceneCanvas, 0, 0, fogBlurOff.width, fogBlurOff.height);
+      fbctx.restore();
+
+      // Update alpha mask ImageData
+      const d = fogImgData.data;
+      for (let i = 0; i < FOG_W * FOG_H; i++) {
+        const a = Math.max(0, Math.min(255, (fogMaskFloat[i] * fogAmount * 240) | 0));
+        const o = i * 4;
+        d[o] = 205; d[o + 1] = 225; d[o + 2] = 245; d[o + 3] = a;
+      }
+      fmctx.putImageData(fogImgData, 0, 0);
+
+      // Composite frosted glass layer masked by fogMaskOff
+      fctx.save();
+      fctx.drawImage(fogBlurOff, 0, 0, W, H);
+      fctx.fillStyle = `rgba(185, 210, 235, ${0.34 * fogAmount})`;
+      fctx.fillRect(0, 0, W, H);
+      fctx.globalCompositeOperation = "destination-in";
+      fctx.drawImage(fogMaskOff, 0, 0, W, H);
+      fctx.restore();
+    }
+
+    // ---- HUD OVERLAY (Lasso + Cursor + Skeleton + Status Pill) ----
+    hctx.clearRect(0, 0, W, H);
+    if (lassoPx.length >= 2) {
+      hctx.strokeStyle = "rgba(60, 220, 255, 0.45)";
+      hctx.lineWidth = 9;
+      hctx.beginPath();
+      lassoPx.forEach(([x, y], idx) => idx === 0 ? hctx.moveTo(x, y) : hctx.lineTo(x, y));
+      hctx.stroke();
+
+      hctx.strokeStyle = "#bef5ff";
+      hctx.lineWidth = 3;
+      hctx.stroke();
+
+      hctx.strokeStyle = "rgba(100, 245, 255, 0.7)";
+      hctx.lineWidth = 2;
+      hctx.beginPath(); hctx.arc(lassoPx[0][0], lassoPx[0][1], 14, 0, Math.PI * 2); hctx.stroke();
+    }
+
+    if (g !== "NONE") {
+      hctx.strokeStyle = "#5ae8ff";
+      hctx.lineWidth = 2;
+      hctx.beginPath(); hctx.arc(cpx, cpy, 9, 0, Math.PI * 2); hctx.stroke();
+      hctx.fillStyle = "#fff";
+      hctx.beginPath(); hctx.arc(cpx, cpy, 3, 0, Math.PI * 2); hctx.fill();
+      if (dwellProg > 0.02) {
+        hctx.strokeStyle = "#5af5ff";
+        hctx.lineWidth = 3.5;
+        hctx.beginPath();
+        hctx.arc(cpx, cpy, 16, -Math.PI * 0.5, -Math.PI * 0.5 + Math.PI * 2 * Math.min(1, dwellProg));
+        hctx.stroke();
+      }
+    }
+
+    // Hand Skeleton Mini-Map
+    skctx.clearRect(0, 0, 82, 82);
+    if (handSnap.detected && handSnap.lm) {
+      skctx.strokeStyle = "#50e1ff"; skctx.lineWidth = 1.6;
+      for (const [a, b] of HAND_BONES) {
+        skctx.beginPath();
+        skctx.moveTo(handSnap.lm[a][0] * 82, handSnap.lm[a][1] * 82);
+        skctx.lineTo(handSnap.lm[b][0] * 82, handSnap.lm[b][1] * 82);
+        skctx.stroke();
+      }
+      skctx.fillStyle = "#fff";
+      for (const p of handSnap.lm) {
+        skctx.beginPath(); skctx.arc(p[0] * 82, p[1] * 82, 2, 0, Math.PI * 2); skctx.fill();
+      }
+    }
+
+    // Top-left status pill
+    const labels = {
+      CURSOR: ["1-FINGER: Move Cursor", "#50e1ff"],
+      PINCH: ["PINCH: Writing 3D", "#5affa5"],
+      TWO_FINGER: ["2-FINGER: Circle to Rain!", "#b991ff"],
+      PALM: ["PALM: 3D Eraser & Shield", "#ff6e7d"],
+      NONE: [mouseActive ? "Mouse Mode (Drag=Write, R-Drag=Rain)" : "Show Hand or Move Mouse", "#b4c3dc"],
+    };
+    const [gLbl, gCol] = isBlowing
+      ? ["BREATH BLOW: Fogging & Erasing!", "#d2f0ff"]
+      : (labels[g] || labels.NONE);
+    document.getElementById("pill-text").textContent = gLbl + (fogEnabled && !isBlowing ? " [FOG ON]" : "");
+    const dot = document.getElementById("pill-dot");
+    dot.style.background = gCol; dot.style.boxShadow = `0 0 10px ${gCol}`;
+    document.getElementById("pill-sub").textContent =
+      `FPS: ${fpsSmooth.toFixed(0)} | Strokes: ${strokes.length} | Particles: ${particles.length} | ${MODES[physModeIdx]}` +
+      (handSnap.detected ? ` | Conf: ${(handSnap.conf * 100) | 0}%` : "");
+
+    requestAnimationFrame(stepFrame);
+  }
+
+  requestAnimationFrame(stepFrame);
+})();
+</script>
+</body>
+</html>
