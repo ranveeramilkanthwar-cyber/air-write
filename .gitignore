@@ -1,0 +1,7 @@
+.deps/
+.venv/
+__pycache__/
+*.pyc
+captures/
+assets/settings.json
+.test_mp/
