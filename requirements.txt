@@ -1,0 +1,6 @@
+numpy>=1.26,<2.0
+opencv-python>=4.9,<4.12
+mediapipe==0.10.21
+pygame-ce>=2.5
+moderngl>=5.12
+pillow>=10.0
