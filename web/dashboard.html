@@ -1,0 +1,235 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>AirWrite 3D — Control Dashboard</title>
+<style>
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; background: radial-gradient(circle at 20% 10%, #111c3a, #050814 70%);
+    color: #eef5ff; font-family: "Segoe UI", system-ui, -apple-system, sans-serif;
+    min-height: 100vh; padding: 28px 20px 44px;
+  }
+  .wrap { max-width: 1120px; margin: 0 auto; }
+  .header {
+    display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 16px;
+    margin-bottom: 24px;
+  }
+  .title { font-size: 28px; font-weight: 800; letter-spacing: -0.4px; }
+  .subtitle { color: #9db8dc; font-size: 14px; margin-top: 4px; }
+  .cta-row { display: flex; flex-wrap: wrap; gap: 10px; }
+  .btn {
+    border: 1px solid rgba(130, 195, 255, 0.35); background: rgba(24, 34, 62, 0.85);
+    color: #f3f8ff; border-radius: 12px; padding: 10px 16px; font-size: 13.5px; font-weight: 600;
+    cursor: pointer; text-decoration: none; display: inline-flex; align-items: center; gap: 8px;
+    transition: transform 0.12s, border-color 0.12s, background 0.12s;
+  }
+  .btn:hover { transform: translateY(-1px); border-color: #66e3ff; }
+  .btn.primary { background: linear-gradient(135deg, #1b9cff, #4e5eff); border-color: transparent; }
+  .btn.mint { background: linear-gradient(135deg, #12b886, #1b9cff); border-color: transparent; }
+  .btn.active { background: #2667ff; border-color: #8ee8ff; box-shadow: 0 0 16px rgba(60, 175, 255, 0.35); }
+  .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap: 18px; }
+  .card {
+    background: rgba(12, 18, 34, 0.82); backdrop-filter: blur(14px);
+    border: 1px solid rgba(120, 175, 255, 0.22); border-radius: 18px; padding: 18px;
+    box-shadow: 0 14px 36px rgba(0, 0, 0, 0.42);
+  }
+  .card h2 { margin: 0 0 12px; font-size: 16.5px; color: #bfe4ff; display: flex; justify-content: space-between; align-items: center; }
+  .cam-preview {
+    width: 100%; aspect-ratio: 16/9; border-radius: 12px; background: #090e1c;
+    object-fit: cover; border: 1px solid rgba(110, 170, 255, 0.25); display: block;
+  }
+  .cam-list { display: flex; flex-direction: column; gap: 8px; margin-top: 12px; }
+  .cam-item {
+    display: flex; justify-content: space-between; align-items: center;
+    padding: 10px 12px; border-radius: 11px; background: rgba(25, 35, 60, 0.72);
+    border: 1px solid rgba(130, 185, 255, 0.2); cursor: pointer;
+  }
+  .cam-item.selected { border-color: #4ce8ff; background: rgba(34, 78, 130, 0.65); }
+  .badge {
+    font-size: 11.5px; font-weight: 700; padding: 3px 9px; border-radius: 999px;
+    background: rgba(70, 225, 255, 0.16); color: #64ebff;
+  }
+  .stat-row { display: flex; justify-content: space-between; padding: 8px 0; border-bottom: 1px solid rgba(255,255,255,0.06); font-size: 13.5px; }
+  .stat-row:last-child { border-bottom: none; }
+  .ctrl-grid { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
+  .phone-box {
+    margin-top: 12px; padding: 12px; border-radius: 12px;
+    background: rgba(20, 32, 58, 0.75); border: 1px dashed rgba(95, 225, 255, 0.4);
+    font-size: 13px; word-break: break-all;
+  }
+  .muted { color: #90abc9; font-size: 12.5px; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="header">
+    <div>
+      <div class="title">AirWrite 3D &mdash; Web Dashboard</div>
+      <div class="subtitle">Select PC camera, open Phone Front-Cam Canvas, or control Transparent 3D Overlay live</div>
+    </div>
+    <div class="cta-row">
+      <a class="btn primary" href="/canvas">Open PC Web Canvas</a>
+      <a class="btn mint" href="/canvas?phone=1">Open Phone Front-Cam Mode</a>
+    </div>
+  </div>
+
+  <div class="grid">
+    <!-- Camera Detector & Selector -->
+    <div class="card">
+      <h2>
+        <span>PC Camera Selector</span>
+        <button class="btn" id="rescan-btn" style="padding:5px 11px;font-size:12px;">Rescan</button>
+      </h2>
+      <img id="preview-img" class="cam-preview" alt="Camera preview" />
+      <div id="cam-list" class="cam-list">
+        <div class="muted">Detecting cameras...</div>
+      </div>
+    </div>
+
+    <!-- Live Gesture & Phone Link -->
+    <div class="card">
+      <h2><span>Live Hand &amp; Model Status</span><span class="badge" id="g-badge">NONE</span></h2>
+      <div class="stat-row"><span>Tracker FPS</span><strong id="st-fps">0</strong></div>
+      <div class="stat-row"><span>Gesture Confidence</span><strong id="st-conf">0%</strong></div>
+      <div class="stat-row"><span>Trained Model</span><strong>24-D GestureMLP (100% val)</strong></div>
+      <div class="stat-row"><span>Active PC Camera</span><strong id="st-cam">-</strong></div>
+      <div class="stat-row"><span>Desktop Overlay</span><strong id="st-desk">Checking...</strong></div>
+
+      <div class="phone-box">
+        <div><strong>Phone Direct Front-Camera URL (Same Wi-Fi):</strong></div>
+        <div id="phone-url" style="margin:6px 0;color:#62ebff;font-weight:700;">Loading...</div>
+        <div class="muted">On mobile browsers, AirWrite automatically opens your phone's <strong>front camera</strong> directly for real-time air writing.</div>
+      </div>
+    </div>
+
+    <!-- Remote Controls for Desktop Transparent Overlay -->
+    <div class="card">
+      <h2><span>Desktop Overlay Controls</span><span class="badge" id="desk-badge">LIVE</span></h2>
+      <div class="muted" id="desk-hint">Control the running Transparent Desktop Window directly from this dashboard:</div>
+      <div style="margin-top:14px;padding:10px 12px;border-radius:12px;background:rgba(20,30,55,0.75);border:1px solid rgba(120,185,255,0.2);">
+        <div style="display:flex;justify-content:space-between;font-size:13px;margin-bottom:6px;">
+          <span><strong>Air Stencil Width / Size</strong></span>
+          <span id="width-val" style="color:#58ebff;font-weight:700;">10 px</span>
+        </div>
+        <input id="width-range" type="range" min="8" max="380" value="68" style="width:100%;accent-color:#3ce2ff;cursor:pointer;" />
+      </div>
+      <div class="ctrl-grid" id="ctrl-grid">
+        <button class="btn" data-cmd="cycle_view">View: GLASS / AR / 3D</button>
+        <button class="btn" data-cmd="cycle_style">Style: GLASS / NEON / FROST</button>
+        <button class="btn" data-cmd="cycle_mode">Physics: RAIN / SNOW / ORBS</button>
+        <button class="btn" data-cmd="toggle_fog">Toggle Frosted Fog</button>
+        <button class="btn" data-cmd="toggle_sym">Toggle Symmetry</button>
+        <button class="btn" data-cmd="toggle_wind">Toggle Wind</button>
+        <button class="btn" data-cmd="toggle_endless">Endless Clouds</button>
+        <button class="btn" data-cmd="rain_last">Rainify Last</button>
+        <button class="btn" data-cmd="rain_all">Rainify All</button>
+        <button class="btn" data-cmd="train">Calibrate Hand (Train)</button>
+        <button class="btn" data-cmd="undo">Undo</button>
+        <button class="btn" data-cmd="clear">Clear All</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<script>
+(() => {
+  let camAttached = false;
+  let activeIndex = 0;
+
+  async function refreshHealth() {
+    try {
+      const r = await fetch("/api/health");
+      const d = await r.json();
+      activeIndex = d.camera_index;
+      document.getElementById("st-fps").textContent = d.tracker_fps;
+      document.getElementById("st-cam").textContent = d.camera_ready ? `Camera ${d.camera_index}` : (d.camera_error || "Unavailable");
+      document.getElementById("st-desk").textContent = d.desktop_active ? "Running (Transparent GLASS)" : "Web-Only Server";
+      document.getElementById("desk-badge").textContent = d.desktop_active ? "CONNECTED" : "WEB ONLY";
+      document.getElementById("phone-url").textContent = `${d.lan_url}/canvas?phone=1`;
+
+      if (d.camera_ready && !camAttached) {
+        camAttached = true;
+        document.getElementById("preview-img").src = "/video_feed";
+      }
+      if (d.app_state && d.app_state.stroke_radius) {
+        const val = Math.round(d.app_state.stroke_radius * 1000);
+        const rng = document.getElementById("width-range");
+        if (document.activeElement !== rng) rng.value = val;
+        document.getElementById("width-val").textContent = `${Math.round((d.app_state.stroke_radius / 0.072) * 10)} px`;
+      }
+      renderCameras(d.cameras || []);
+    } catch {}
+  }
+
+  function renderCameras(cams) {
+    const list = document.getElementById("cam-list");
+    list.innerHTML = "";
+    if (!cams.length) {
+      list.innerHTML = `<div class="muted">No PC webcam detected. You can still use mouse controls or Phone Front-Cam Mode.</div>`;
+      return;
+    }
+    cams.forEach(c => {
+      const row = document.createElement("div");
+      row.className = "cam-item" + (c.index === activeIndex ? " selected" : "");
+      row.innerHTML = `<span><strong>${c.label}</strong></span><span class="badge">${c.index === activeIndex ? "ACTIVE" : "Select"}</span>`;
+      row.onclick = async () => {
+        await fetch("/api/camera/select", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ index: c.index }),
+        });
+        activeIndex = c.index;
+        setTimeout(refreshHealth, 350);
+      };
+      list.appendChild(row);
+    });
+  }
+
+  document.getElementById("rescan-btn").onclick = async () => {
+    document.getElementById("rescan-btn").textContent = "Scanning...";
+    await fetch("/api/camera/rescan", { method: "POST" });
+    document.getElementById("rescan-btn").textContent = "Rescan";
+    refreshHealth();
+  };
+
+  const wRange = document.getElementById("width-range");
+  wRange.oninput = async () => {
+    const radius = Number(wRange.value) / 1000.0;
+    document.getElementById("width-val").textContent = `${Math.round((radius / 0.072) * 10)} px`;
+    await fetch("/api/control", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ cmd: "set_width", radius }),
+    });
+  };
+
+  document.querySelectorAll("#ctrl-grid button").forEach(btn => {
+    btn.onclick = async () => {
+      const cmd = btn.getAttribute("data-cmd");
+      await fetch("/api/control", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ cmd }),
+      });
+      refreshHealth();
+    };
+  });
+
+  const es = new EventSource("/api/events");
+  es.onmessage = (ev) => {
+    try {
+      const s = JSON.parse(ev.data);
+      document.getElementById("g-badge").textContent = s.detected ? s.gesture : "NONE";
+      document.getElementById("st-conf").textContent = s.detected ? `${(s.conf * 100) | 0}%` : "0%";
+      document.getElementById("st-fps").textContent = s.t_fps ?? 0;
+    } catch {}
+  };
+
+  refreshHealth();
+  setInterval(refreshHealth, 2500);
+})();
+</script>
+</body>
+</html>
